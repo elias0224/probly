@@ -573,9 +573,8 @@ def make_jobs(args, umax, devices):
     return [(*j, umax, devices[i % len(devices)], args.epochs, args.search) for i, j in enumerate(jobs)]
 
 
-def init_worker(cpu):
-    if cpu:
-        torch.set_num_threads(1)
+def init_worker(cpu):  # noqa: ARG001
+    torch.set_num_threads(1)  # also on GPU: many workers, tiny models, so extra CPU threads only fight each other
 
 
 # ----------------------------------------------------------------------------------------------------------------------

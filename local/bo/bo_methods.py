@@ -207,8 +207,7 @@ def fit_original_units(name, X, y, xq):
 def init_worker(device):
     global DEVICE  # noqa: PLW0603
     DEVICE = device
-    if device == "cpu":
-        torch.set_num_threads(1)
+    torch.set_num_threads(1)  # also on GPU: many workers, tiny models, so extra CPU threads only fight each other
 
 
 # ----------------------------------------------------------------------------------------------------------------------
