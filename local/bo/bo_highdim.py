@@ -372,7 +372,9 @@ def fit_original_units(name, X, y, dev):
     pred = MODELS[name](X, (y - mu) / sd, dev)
 
     def f(xq):
-        mean, epi, alea = (v.detach().float().cpu() for v in pred(xq))
+        # chunks: a GP posterior on all ~10k candidates at once builds their full joint covariance (~0.8 GB)
+        outs = [[v.detach().float().cpu() for v in pred(c)] for c in xq.split(1024)]
+        mean, epi, alea = (torch.cat(v) for v in zip(*outs))
         return mean * sd + mu, epi * sd**2, alea * sd**2
 
     f.inner = pred  # BoTorch strategies work on the standardized-unit models directly

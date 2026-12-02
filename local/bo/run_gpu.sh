@@ -10,12 +10,12 @@
 # Run:           tmux new -s bo 'bash local/bo/run_gpu.sh'     (detach Ctrl-b d, reattach: tmux a -t bo)
 # Results:       RUNS=/abs/path/to/runs/bo bash local/bo/run_gpu.sh   puts all output outside the repo (default: local/bo)
 # Watch:         tail -f $RUNS/run_gpu.log                      (works from a second ssh session too)
-# Workers:       WORKERS=8 bash local/bo/run_gpu.sh  (default min(cores, 8): ~0.75 GB GPU each)
+# Workers:       WORKERS=8 bash local/bo/run_gpu.sh  (default min(cores, 6); watch nvidia-smi before raising it)
 # Progress:      a line every 10 BO rounds per run, one per finished run (with ETA), "still running" every 5 min.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 RUNS=${RUNS:-local/bo}
-WORKERS=${WORKERS:-$(( $(nproc) < 8 ? $(nproc) : 8 ))}  # one per CPU core, at most 8 (GPU memory)
+WORKERS=${WORKERS:-$(( $(nproc) < 6 ? $(nproc) : 6 ))}  # one per CPU core, at most 6 (8 GB GPU)
 mkdir -p "$RUNS"
 LOG=$RUNS/run_gpu.log
 exec > >(tee -a "$LOG") 2>&1
