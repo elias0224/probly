@@ -174,11 +174,13 @@ def fit_ddu(X, y, xq, tau=5.0):
         beta_nll(*heads(model.classification_head(model.encoder(X))), y).backward()
         opt.step()
     model.eval()
-    model.fit_density_head(X, torch.zeros(len(X), dtype=torch.long))
-    with torch.no_grad():
-        nld = lambda x: -torch.logsumexp(model.density_head(model.encoder(x)), -1)  # noqa: E731
-        excess = (nld(xq) - nld(X).max()).clamp(min=0)
-        mean, alea = heads(model.classification_head(model.encoder(xq)))
+    with torch.no_grad():  # one Gaussian in float64 with a fixed jitter (probly's head fits in float32 -> NaN on GPU)
+        f = model.encoder(X).double()
+        cov = torch.cov(f.T) + 1e-6 * torch.eye(f.shape[1], dtype=torch.double, device=f.device)
+        gauss = torch.distributions.MultivariateNormal(f.mean(0), scale_tril=torch.linalg.cholesky(cov))
+        feats = model.encoder(xq)
+        excess = (-gauss.log_prob(feats.double()) + gauss.log_prob(f).max()).clamp(min=0).float()
+        mean, alea = heads(model.classification_head(feats))
         return mean, 1 - torch.exp(-torch.log1p(excess) / tau), alea
 
 

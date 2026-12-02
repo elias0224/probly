@@ -342,14 +342,19 @@ def fit_ddu(X, y, dev, tau=5.0):
         beta_nll(*heads(model.classification_head(model.encoder(X))), y).backward()
         opt.step()
     model.eval()
-    model.fit_density_head(X, torch.zeros(len(X), dtype=torch.long, device=dev))
+    # one Gaussian on the features in float64 with a small fixed jitter: probly's GaussianMixtureHead.fit builds its
+    # Cholesky factors in float32 and picks the smallest working jitter, which gives NaN densities on these
+    # near-singular feature covariances (few casts, 128 dims)
     with torch.no_grad():
-        ref = -torch.logsumexp(model.density_head(model.encoder(X)), -1).max()
+        f = model.encoder(X).double()
+        cov = torch.cov(f.T) + 1e-6 * torch.eye(f.shape[1], dtype=torch.double, device=dev)
+        gauss = torch.distributions.MultivariateNormal(f.mean(0), scale_tril=torch.linalg.cholesky(cov))
+        ref = -gauss.log_prob(f).max()
 
     def pred(xq, grad=False):
         with torch.set_grad_enabled(grad):
             feats = model.encoder(xq.to(dev))
-            excess = (-torch.logsumexp(model.density_head(feats), -1) - ref).clamp(min=0)
+            excess = (-gauss.log_prob(feats.double()) - ref).clamp(min=0).float()
             mean, alea = heads(model.classification_head(feats))
             return mean, 1 - torch.exp(-torch.log1p(excess) / tau), alea
 
@@ -375,8 +380,13 @@ def fit_original_units(name, X, y, dev):
         # chunks: a GP posterior on all ~10k candidates at once builds their full joint covariance (~0.8 GB)
         outs = [[v.detach().float().cpu() for v in pred(c)] for c in xq.split(1024)]
         mean, epi, alea = (torch.cat(v) for v in zip(*outs))
+        bad = ~(mean.isfinite() & epi.isfinite() & alea.isfinite())
+        if bad.any():  # never recommend or pick a NaN point; say which model did it
+            print(f"WARNING {name}: {int(bad.sum())}/{len(bad)} non-finite predictions, treated as worst", flush=True)
+            mean, epi, alea = mean.masked_fill(bad, -1e6), epi.masked_fill(bad, 0.0), alea.masked_fill(bad, 1e6)
         return mean * sd + mu, epi * sd**2, alea * sd**2
 
+    pred.name = name
     f.inner = pred  # BoTorch strategies work on the standardized-unit models directly
     return f
 
@@ -423,7 +433,11 @@ class ProblyUCB(AcquisitionFunction):
         with torch.random.fork_rng(devices=cuda):
             torch.manual_seed(0)
             mean, epi, alea = self.pred(X[:, 0].float(), grad=True)
-        return (mean + self.beta * epi.clamp_min(1e-12).sqrt() - self.alpha * alea.sqrt()).double()
+        acq = (mean + self.beta * epi.clamp_min(1e-12).sqrt() - self.alpha * alea.sqrt()).double()
+        if not acq.isfinite().all():  # botorch's start-point sampler crashes on NaN
+            print(f"WARNING {getattr(self.pred, 'name', '?')}: non-finite acquisition values, treated as worst", flush=True)
+            acq = torch.nan_to_num(acq, nan=-1e6, posinf=-1e6, neginf=-1e6)
+        return acq
 
 
 def probly_next(inner, alpha, beta, d, dev):
