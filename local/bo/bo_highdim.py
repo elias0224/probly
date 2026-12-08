@@ -3,7 +3,13 @@
 Generalizes bo_methods.py (2D fish pond) to d dimensions. Maximize the true utility u(x) = f(x) - RISK * noise_std(x)
 on [0,1]^d. Problems:
 - pond: three fish schools lifted to d dims, storm on the richest school B, so the calm school A wins risk-adjusted;
-- hartmann6: negated Hartmann6, storm on the global optimum, so the second mode wins risk-adjusted.
+- hartmann6: negated Hartmann6, storm on the global optimum, so the second mode wins risk-adjusted;
+- lake: the BO group's 2D fishing lake (janniscx/probly, posterior-model-acqf, 10_fishing_lake.py): a calm basin holds
+  the most fish, a noisy river mouth fewer, so risk-aware and risk-unaware agree; replicates their single-seed demo;
+- hpo: risk-aware hyperparameter tuning of a FashionMNIST CNN, the training seed is the noise (hpo_problem.py).
+
+Models: as bo_methods.py, plus "SNGP (skip)", the BO group's SNGP recipe (scaled inputs concatenated with a
+down-weighted residual MLP before the RFF GP layer, 256 features, ridge 0.5, MSE warm-up then Gaussian NLL).
 
 Fairness (same as bo_methods.py): same Sobol init (each spot cast twice) and catch-noise stream per seed for every
 strategy; every strategy recommends argmax(mean - RISK*alea_std); regret = true utility gap of the recommendation;
@@ -76,6 +82,7 @@ from probly.predictor import predict
 from probly.transformation import dropout, ensemble
 
 RISK, REPEATS, EPOCHS = 1.0, 2, 500
+EVAL_EVERY = 10  # expensive problems (hpo) score the recommendation only every this many rounds
 N_SOBOL, N_PERTURB, N_TOP, PERTURB_STD = 8192, 2048, 16, 0.05
 DENSITY = (1.0, 1.4, 0.6)  # schools A, B, C of the pond
 HARTMANN_OPT = (0.20169, 0.150011, 0.476874, 0.275332, 0.311652, 0.6573)
@@ -91,10 +98,25 @@ class Problem:
     def __init__(self, name, dim):
         self.name, self.d = name, dim
         if name == "pond":
-            self.centers = torch.tensor(np.random.default_rng(1234).uniform(0.15, 0.85, (3, dim)))
             self.width = 0.1 * dim**0.5  # grows with sqrt(d) so the bumps do not vanish in high d
-            self.storm_c, self.storm_w, self.storm_amp = self.centers[1], 0.12 * dim**0.5, 0.7
+            self.storm_w, self.storm_amp = 0.12 * dim**0.5, 0.7
+            # redraw until the schools are separate bumps and A lies outside the storm on B. Without this, d=2 put A
+            # and B 0.09 apart (width 0.14): one merged blob in the storm, so there was no calm school to find.
+            # The first draw already passes in d=10, so that layout is unchanged.
+            rng = np.random.default_rng(1234)
+            while True:
+                c = torch.tensor(rng.uniform(0.15, 0.85, (3, dim)))
+                gaps = torch.pdist(c)
+                storm_at_a = self.storm_amp * torch.exp(-((c[0] - c[1]) ** 2).sum() / (2 * self.storm_w**2))
+                if gaps.min() >= 2.5 * self.width and storm_at_a < 0.05:
+                    break
+            self.centers = c
+            self.storm_c = self.centers[1]
             self.known = self.centers
+        elif name == "lake":  # the BO group's lake, their densities and noise verbatim
+            self.d, self.basin, self.mouth = 2, torch.tensor([0.72, 0.68]), torch.tensor([0.2, 0.25])
+            self.storm_c, self.storm_w, self.storm_amp = self.mouth.double(), 0.18, 0.4
+            self.known = torch.stack([self.basin, self.mouth]).double()
         else:
             self.d = 6
             self.hart = Hartmann(dim=6, negate=True).double()
@@ -104,19 +126,26 @@ class Problem:
     def fish(self, x):
         if self.name == "hartmann6":
             return -self.hart._evaluate_true(x.double()).to(x.dtype)  # skips the box check: rotated points may leave it
+        if self.name == "lake":
+            bump = lambda c: torch.exp(-((x - c.to(x)) ** 2).sum(-1) / (2 * 0.15**2))  # noqa: E731
+            return 0.1 + 0.9 * bump(self.basin) + 0.6 * bump(self.mouth)
         c = self.centers.to(x.dtype)
         d2 = ((x[:, None] - c[None]) ** 2).sum(-1)
         return (torch.tensor(DENSITY, dtype=x.dtype) * torch.exp(-d2 / (2 * self.width**2))).sum(-1)
 
     def noise_std(self, x):
         d2 = ((x - self.storm_c.to(x.dtype)) ** 2).sum(-1)
-        return 0.05 + self.storm_amp * torch.exp(-d2 / (2 * self.storm_w**2))
+        floor = 0.03 if self.name == "lake" else 0.05
+        return floor + self.storm_amp * torch.exp(-d2 / (2 * self.storm_w**2))
 
     def utility(self, x):
         return self.fish(x) - RISK * self.noise_std(x)
 
     def catch(self, x, gen):
         return self.fish(x) + self.noise_std(x) * torch.randn(len(x), generator=gen)
+
+    def storm_frac(self, x, y):  # noqa: ARG002
+        return (self.noise_std(x) > 0.3).float().mean().item()
 
 
 class Embedded:
@@ -154,10 +183,17 @@ class Embedded:
     def catch(self, x, gen):
         return self.base.catch(self.proj(x), gen)
 
+    def storm_frac(self, x, y):
+        return self.base.storm_frac(self.proj(x), y)
+
 
 @lru_cache
 def make_problem(name, dim):
     """`name` may carry an embedding: "hartmann6-in100" (first 6 of 100 inputs) or "hartmann6-rot100" (rotated)."""
+    if name == "hpo":
+        from hpo_problem import HPO  # noqa: PLC0415  (needs torchvision, only for this problem)
+
+        return HPO(RISK)
     m = re.fullmatch(r"(\w+?)-(in|rot)(\d+)", name)
     return Embedded(Problem(m[1], dim), int(m[3]), m[2] == "rot") if m else Problem(name, dim)
 
@@ -188,6 +224,9 @@ def solve_umax(prob, n_starts=64):
 
 
 def sanity_check(prob):
+    if getattr(prob, "expensive", False):
+        print(f"[{prob.name}] no closed-form optimum: the regret column holds the risk-adjusted loss (umax = 0)")
+        return 0.0
     umax, xs = solve_umax(prob)
     xd = xs[None].double()
     print(
@@ -199,10 +238,17 @@ def sanity_check(prob):
     if prob.name == "pond":
         dist = (prob.centers - xs).norm(dim=1)
         print(f"  distance of argmax to schools A/B/C: {[round(v, 3) for v in dist.tolist()]} (width {prob.width:.3f})")
-        assert dist.argmin() == 0 and dist[0] < prob.width, "risk-adjusted optimum is not at calm school A"
+        print(f"  school gaps {[round(v, 3) for v in torch.pdist(prob.centers).tolist()]} (AB, AC, BC)")
+        # the optimum must be at A itself (not between A and B) and calm, or the problem tests nothing risk-related
+        assert dist.argmin() == 0 and dist[0] < 0.25 * prob.width, "risk-adjusted optimum is not at school A"
+        assert prob.noise_std(xs[None]).item() < 0.1, "risk-adjusted optimum is in the storm"
         print(
             f"  utility at A {prob.utility(prob.centers[:1]).item():.3f} vs at B {prob.utility(prob.centers[1:2]).item():.3f}"
         )
+    elif prob.name == "lake":
+        dist = (xs - prob.basin.double()).norm().item()
+        print(f"  argmax is {dist:.3f} from the basin")
+        assert dist < 0.05, "risk-adjusted optimum is not at the basin"
     else:
         x_opt = prob.known[0]
         dist = (xs - x_opt).norm().item()
@@ -326,6 +372,51 @@ def fit_sngp(X, y, dev):
     return pred
 
 
+class SkipNet(nn.Module):
+    """The BO group's SNGPNet (janniscx/probly, posterior-model-acqf, bo/PosteriorModelMethods.ipynb).
+
+    The last layer sees the scaled inputs themselves next to a down-weighted residual MLP, so distances in feature space
+    follow distances in input space (bi-Lipschitz) and the RFF GP layer's epistemic variance grows away from the casts.
+    Their input scale 5 on [0,1]^2 is a lengthscale of 0.2; it grows with sqrt(d) like the problems' bump widths.
+    """
+
+    def __init__(self, d, hidden=64, res_weight=0.1):
+        super().__init__()
+        self.ls, self.res_weight = 0.2 * (d / 2) ** 0.5, res_weight
+        self.body = nn.Sequential(nn.Linear(d, hidden), nn.Tanh(), nn.Linear(hidden, hidden), nn.Tanh())
+        self.head = nn.Linear(d + hidden, 2)
+
+    def forward(self, x):
+        z = (x - 0.5) / self.ls
+        return self.head(torch.cat([z, self.res_weight * self.body(z)], dim=-1))
+
+
+def fit_sngp_skip(X, y, dev, warmup=0.25):
+    """Their training too: Adam 5e-3, MSE on the mean for the first quarter of the steps, then Gaussian NLL."""
+    torch.manual_seed(0)
+    X, y = X.to(dev), y.to(dev)
+    model = sngp(SkipNet(X.shape[1]), num_random_features=256, ridge_penalty=0.5).to(dev)
+    opt = torch.optim.Adam(model.parameters(), lr=5e-3)
+    model.train()
+    for step in range(EPOCHS):
+        reset_precision_matrix(model)
+        opt.zero_grad()
+        mean, var = heads(model(X)[0])
+        loss = (
+            nn.functional.mse_loss(mean, y) if step < warmup * EPOCHS else nn.functional.gaussian_nll_loss(mean, y, var)
+        )
+        loss.backward()
+        opt.step()
+
+    def pred(xq, grad=False):
+        with torch.set_grad_enabled(grad):
+            dist = predict(model.eval(), xq.to(dev))
+            mean, alea = heads(dist.mean)
+            return mean, dist.var[:, 0], alea
+
+    return pred
+
+
 def fit_ddu(X, y, dev, tau=5.0):
     """DDU: SN encoder + one-component Gaussian density on its features (single dummy label, since this is regression).
 
@@ -368,6 +459,7 @@ MODELS = {
     "MC dropout": fit_dropout,
     "SNGP": fit_sngp,
     "DDU": fit_ddu,
+    "SNGP (skip)": fit_sngp_skip,
 }
 
 
@@ -435,7 +527,10 @@ class ProblyUCB(AcquisitionFunction):
             mean, epi, alea = self.pred(X[:, 0].float(), grad=True)
         acq = (mean + self.beta * epi.clamp_min(1e-12).sqrt() - self.alpha * alea.sqrt()).double()
         if not acq.isfinite().all():  # botorch's start-point sampler crashes on NaN
-            print(f"WARNING {getattr(self.pred, 'name', '?')}: non-finite acquisition values, treated as worst", flush=True)
+            print(
+                f"WARNING {getattr(self.pred, 'name', '?')}: non-finite acquisition values, treated as worst",
+                flush=True,
+            )
             acq = torch.nan_to_num(acq, nan=-1e6, posinf=-1e6, neginf=-1e6)
         return acq
 
@@ -506,6 +601,9 @@ def run(job):
     EPOCHS = epochs  # spawned workers re-import this module, so pass it through the job
     warnings.filterwarnings("ignore")
     prob = make_problem(problem, dim)
+    expensive = getattr(prob, "expensive", False)
+    if expensive:
+        prob.device = dev  # hpo trains its CNNs on the worker's device
     d, n_init = prob.d, 2 * getattr(prob, "k", prob.d) + 2  # init budget from the active dims
     t0 = time.time()
     gen = torch.Generator().manual_seed(seed)
@@ -518,7 +616,12 @@ def run(job):
         mx, ex, ax = pred(X)
         mc, ec, ac = pred(cands)
         allx, score = torch.cat([X, cands]), torch.cat([mx, mc]) - RISK * torch.cat([ax, ac]).sqrt()
-        regret.append(umax - prob.utility(allx[score.argmax()][None]).item())  # same rule for every strategy
+        # same rule for every strategy. An expensive problem (hpo: 5 trainings per score) is scored every
+        # EVAL_EVERY rounds and at the end; the curve holds the last score in between.
+        if not expensive or r % EVAL_EVERY == 0 or r == rounds:
+            regret.append(umax - prob.utility(allx[score.argmax()][None]).item())
+        else:
+            regret.append(regret[-1])
         if r % 10 == 0:
             print(
                 f"[{time.strftime('%H:%M:%S')}]   {problem} d={d} {model} alpha={alpha} seed {seed}: round {r}/{rounds}, "
@@ -541,9 +644,10 @@ def run(job):
         if model == "BoTorch TuRBO":
             turbo_update(tr, y.max().item(), ynew.item(), d)
         X, y = torch.cat([X, nxt]), torch.cat([y, ynew])
-    storm = (prob.noise_std(X[n_init * REPEATS :]) > 0.3).float().mean().item()
+    storm = prob.storm_frac(X[n_init * REPEATS :], y[n_init * REPEATS :])
     return {
         "key": job_key(job),
+        "umax": umax,  # main() drops stored runs whose problem has changed since
         "model": model,
         "alpha": "random" if alpha is None else alpha,
         "beta": beta,
@@ -600,7 +704,7 @@ CFG = PlotConfig()
 BLUE, PINK, GREEN, ORANGE, PURPLE, TEAL = CFG.categorical_palette[:6]
 TRUE, DOTS = "#9aa4b0", "#708090"
 ORANGE2, DARK = CFG.categorical_palette[6], "#37474f"
-MODEL_COLOR = dict(zip(MODELS, [TEAL, GREEN, BLUE, ORANGE, PURPLE, PINK]))
+MODEL_COLOR = dict(zip(MODELS, [TEAL, GREEN, BLUE, ORANGE, PURPLE, PINK, "#8d6e63"]))
 BO_STYLE = {
     "BoTorch qLogNEI": (ORANGE2, "-.", "s"),
     "BoTorch UCB": (DARK, "-.", "^"),
@@ -609,7 +713,7 @@ BO_STYLE = {
     "BoTorch TuRBO": (ORANGE2, ":", "v"),
 }
 MODEL_COLOR.update({k: v[0] for k, v in BO_STYLE.items()})
-PROBLY = ("Deep ensemble", "MC dropout", "SNGP")
+PROBLY = ("Deep ensemble", "MC dropout", "SNGP", "DDU", "SNGP (skip)")  # DDU was missing: drawn as BoTorch / GP
 
 
 def style(ax):
@@ -634,10 +738,17 @@ def summarize(res, args, out, title):
     for r in sorted(res, key=lambda r: r["seed"]):
         groups.setdefault((r["model"], r["alpha"], r["beta"]), []).append(r)
     final = lambda rs: {r["seed"]: r["regret"][-1] for r in rs}  # noqa: E731
+    meaning = (
+        f"regret column = risk-adjusted validation loss (mean + {RISK:g} std over 5 held-out training seeds) of the "
+        f"recommended hyperparameters, scored every {EVAL_EVERY} rounds (lower is better); storm casts = diverged "
+        "trainings, +- standard error"
+        if args.problem == "hpo"
+        else "regret = true risk-adjusted utility gap of the recommendation (lower is better), +- standard error"
+    )
     lines = [
-        f"{title}: up to {args.seeds} seeds, {2 * (args.dim if args.problem == 'pond' else 6) + 2}x{REPEATS} init "
+        f"{title}: up to {args.seeds} seeds, {2 * args.dim + 2}x{REPEATS} init "
         f"casts, {args.rounds} rounds, true risk weight {RISK}",
-        "regret = true risk-adjusted utility gap of the recommendation (lower is better), +- standard error",
+        meaning,
         "",
         f"{'model':23s} {'alpha':>6s} {'beta':>5s} {'n':>3s} {'final regret':>15s} {'mean regret':>15s} "
         f"{'storm casts':>11s}  vs alpha=0 (paired final regret)",
@@ -809,8 +920,8 @@ def plot_ranking(groups, out, title):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--problem", choices=("pond", "hartmann6"), default="pond")
-    p.add_argument("--dim", type=int, default=10, help="pond dimension (hartmann6 is always 6)")
+    p.add_argument("--problem", choices=("pond", "hartmann6", "lake", "hpo"), default="pond")
+    p.add_argument("--dim", type=int, default=10, help="pond dimension (hartmann6 is 6, lake 2, hpo 3)")
     p.add_argument("--embed", type=int, default=0, help="hide the problem in this many inputs (0: no embedding)")
     p.add_argument("--rotate", action="store_true", help="with --embed: hide the problem in rotated directions")
     p.add_argument(
@@ -837,8 +948,9 @@ def main():
     p.add_argument("--out", type=Path, default=None)
     p.add_argument("--plot-only", action="store_true")
     args = p.parse_args()
-    if args.problem == "hartmann6":
-        args.dim = 6
+    args.dim = {"hartmann6": 6, "lake": 2, "hpo": 3}.get(args.problem, args.dim)
+    if args.problem == "hpo" and args.embed:
+        raise SystemExit("--embed is not supported for hpo")
     args.alphas = sorted({0.0, *args.alphas})  # alpha=0 is always the paired baseline
     if args.embed and args.embed <= args.dim:
         raise SystemExit("--embed must be larger than the problem dimension")
@@ -862,6 +974,15 @@ def main():
     t = time.time()
     if not args.plot_only:
         umax = sanity_check(make_problem(args.problem, args.dim))
+        if args.problem == "hpo":
+            from hpo_problem import download  # noqa: PLC0415
+
+            download()
+        stale = [k for k, r in done.items() if "umax" in r and abs(r["umax"] - umax) > 1e-6]
+        if stale:  # the problem changed (e.g. the pond layout fix): rerun those instead of mixing problems
+            print(f"dropping {len(stale)} stored runs of a different problem (umax != {umax:.4f}), rerunning them")
+            for k in stale:
+                del done[k]
         n_gpus = torch.cuda.device_count() if args.device.startswith("cuda") else 0
         devices = [f"cuda:{i}" for i in range(n_gpus)] if n_gpus else [args.device]
         workers = args.workers or (4 * n_gpus if n_gpus else mp.cpu_count())
