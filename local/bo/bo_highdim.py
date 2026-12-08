@@ -6,7 +6,10 @@ on [0,1]^d. Problems:
 - hartmann6: negated Hartmann6, storm on the global optimum, so the second mode wins risk-adjusted;
 - lake: the BO group's 2D fishing lake (janniscx/probly, posterior-model-acqf, 10_fishing_lake.py): a calm basin holds
   the most fish, a noisy river mouth fewer, so risk-aware and risk-unaware agree; replicates their single-seed demo;
-- hpo: risk-aware hyperparameter tuning of a FashionMNIST CNN, the training seed is the noise (hpo_problem.py).
+- hpo: risk-aware hyperparameter tuning of a FashionMNIST CNN, the training seed is the noise (hpo_problem.py);
+- drill: deep-sea oil drilling in 3D (east, north, target depth). Profit = oil if the well hits, minus a drilling cost
+  that grows with depth. The richest reservoir lies under a salt dome where 40% of wells come up dry, so its noise is
+  a non-Gaussian hit-or-miss (Bernoulli) rather than a Gaussian: a test of the models' Gaussian aleatoric heads.
 
 Models: as bo_methods.py, plus "SNGP (skip)", the BO group's SNGP recipe (scaled inputs concatenated with a
 down-weighted residual MLP before the RFF GP layer, 256 features, ridge 0.5, MSE warm-up then Gaussian NLL).
@@ -82,6 +85,7 @@ from probly.predictor import predict
 from probly.transformation import dropout, ensemble
 
 RISK, REPEATS, EPOCHS = 1.0, 2, 500
+DRILL_NOISE = 0.05  # measurement noise on a well's profit, on top of the dry-hole risk
 EVAL_EVERY = 10  # expensive problems (hpo) score the recommendation only every this many rounds
 N_SOBOL, N_PERTURB, N_TOP, PERTURB_STD = 8192, 2048, 16, 0.05
 DENSITY = (1.0, 1.4, 0.6)  # schools A, B, C of the pond
@@ -113,6 +117,12 @@ class Problem:
             self.centers = c
             self.storm_c = self.centers[1]
             self.known = self.centers
+        elif name == "drill":
+            # reservoirs at (east, north, depth): salt dome (rich, but the trap is uncertain: many dry holes),
+            # shelf (shallow, small, reliable), deep (reliable, but drilling that far costs). Gross oil per reservoir:
+            self.d, self.gross = 3, torch.tensor([2.0, 0.8, 1.2], dtype=torch.double)
+            self.res = torch.tensor([[0.7, 0.3, 0.6], [0.25, 0.7, 0.3], [0.5, 0.8, 0.85]], dtype=torch.double)
+            self.dome, self.known = torch.tensor([0.7, 0.3], dtype=torch.double), self.res
         elif name == "lake":  # the BO group's lake, their densities and noise verbatim
             self.d, self.basin, self.mouth = 2, torch.tensor([0.72, 0.68]), torch.tensor([0.2, 0.25])
             self.storm_c, self.storm_w, self.storm_amp = self.mouth.double(), 0.18, 0.4
@@ -123,7 +133,17 @@ class Problem:
             self.storm_c, self.storm_w, self.storm_amp = torch.tensor(HARTMANN_OPT), 0.15, 0.5
             self.known = self.storm_c[None]
 
+    def drill_parts(self, x):
+        """Gross oil if the well hits, probability of a dry hole (set by the dome, at any depth), drilling cost."""
+        r, g = self.res.to(x), self.gross.to(x)
+        gross = (g * torch.exp(-((x[:, None] - r[None]) ** 2).sum(-1) / (2 * 0.12**2))).sum(-1)
+        p_dry = 0.05 + 0.35 * torch.exp(-((x[:, :2] - self.dome.to(x)) ** 2).sum(-1) / (2 * 0.15**2))
+        return gross, p_dry, 0.3 * x[:, 2]
+
     def fish(self, x):
+        if self.name == "drill":  # expected profit
+            gross, p_dry, cost = self.drill_parts(x)
+            return (1 - p_dry) * gross - cost
         if self.name == "hartmann6":
             return -self.hart._evaluate_true(x.double()).to(x.dtype)  # skips the box check: rotated points may leave it
         if self.name == "lake":
@@ -134,6 +154,9 @@ class Problem:
         return (torch.tensor(DENSITY, dtype=x.dtype) * torch.exp(-d2 / (2 * self.width**2))).sum(-1)
 
     def noise_std(self, x):
+        if self.name == "drill":  # std of hit-or-miss oil plus a small measurement noise
+            gross, p_dry, _ = self.drill_parts(x)
+            return (p_dry * (1 - p_dry) * gross**2 + DRILL_NOISE**2).sqrt()
         d2 = ((x - self.storm_c.to(x.dtype)) ** 2).sum(-1)
         floor = 0.03 if self.name == "lake" else 0.05
         return floor + self.storm_amp * torch.exp(-d2 / (2 * self.storm_w**2))
@@ -142,6 +165,10 @@ class Problem:
         return self.fish(x) - RISK * self.noise_std(x)
 
     def catch(self, x, gen):
+        if self.name == "drill":  # one well per point: the oil is there or it is not
+            gross, p_dry, cost = self.drill_parts(x)
+            hit = (torch.rand(len(x), generator=gen) >= p_dry.float().cpu()).to(x)
+            return hit * gross - cost + DRILL_NOISE * torch.randn(len(x), generator=gen).to(x)
         return self.fish(x) + self.noise_std(x) * torch.randn(len(x), generator=gen)
 
     def storm_frac(self, x, y):  # noqa: ARG002
@@ -249,6 +276,14 @@ def sanity_check(prob):
         dist = (xs - prob.basin.double()).norm().item()
         print(f"  argmax is {dist:.3f} from the basin")
         assert dist < 0.05, "risk-adjusted optimum is not at the basin"
+    elif prob.name == "drill":
+        dist = (prob.res - xs).norm(dim=1)
+        print(f"  distance of argmax to dome/shelf/deep: {[round(v, 3) for v in dist.tolist()]}")
+        for lab, c in zip(("dome", "shelf", "deep"), prob.res, strict=True):
+            print(f"  {lab}: expected profit {prob.fish(c[None]).item():.3f}, std {prob.noise_std(c[None]).item():.3f}, "
+                  f"utility {prob.utility(c[None]).item():.3f}")
+        assert dist.argmin() == 2 and dist[2] < 0.1, "risk-adjusted optimum is not at the deep reservoir"
+        assert prob.fish(prob.res[:1]).item() > prob.fish(xs[None]).item(), "the dome must be the risk-unaware pick"
     else:
         x_opt = prob.known[0]
         dist = (xs - x_opt).norm().item()
@@ -920,7 +955,7 @@ def plot_ranking(groups, out, title):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--problem", choices=("pond", "hartmann6", "lake", "hpo"), default="pond")
+    p.add_argument("--problem", choices=("pond", "hartmann6", "lake", "hpo", "drill"), default="pond")
     p.add_argument("--dim", type=int, default=10, help="pond dimension (hartmann6 is 6, lake 2, hpo 3)")
     p.add_argument("--embed", type=int, default=0, help="hide the problem in this many inputs (0: no embedding)")
     p.add_argument("--rotate", action="store_true", help="with --embed: hide the problem in rotated directions")
@@ -948,7 +983,7 @@ def main():
     p.add_argument("--out", type=Path, default=None)
     p.add_argument("--plot-only", action="store_true")
     args = p.parse_args()
-    args.dim = {"hartmann6": 6, "lake": 2, "hpo": 3}.get(args.problem, args.dim)
+    args.dim = {"hartmann6": 6, "lake": 2, "hpo": 3, "drill": 3}.get(args.problem, args.dim)
     if args.problem == "hpo" and args.embed:
         raise SystemExit("--embed is not supported for hpo")
     args.alphas = sorted({0.0, *args.alphas})  # alpha=0 is always the paired baseline

@@ -5,3 +5,4 @@ run_gpu.log
 __pycache__/
 run_gpu_next.log
 data/
+run_gpu_drill.log
