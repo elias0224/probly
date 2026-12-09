@@ -1,0 +1,42 @@
+hpo, d=3: up to 10 seeds, 8x2 init casts, 40 rounds, true risk weight 1.0
+regret column = risk-adjusted validation loss (mean + 1 std over 5 held-out training seeds) of the recommended hyperparameters, scored every 10 rounds (lower is better); storm casts = diverged trainings, +- standard error
+
+model                    alpha  beta   n    final regret     mean regret storm casts  vs alpha=0 (paired final regret)
+random casts            random     0  10  0.617 +- 0.063  0.578 +- 0.013         28%
+MC dropout                 0.0     2  10  0.524 +- 0.005  0.928 +- 0.045          4%
+MC dropout                 1.0     2  10  0.541 +- 0.006  0.930 +- 0.044          5%  +0.017 +- 0.006  better in 2/10
+MC dropout                 2.0     2  10  0.537 +- 0.004  0.920 +- 0.046          4%  +0.012 +- 0.006  better in 3/10
+SNGP                       0.0     2  10  0.547 +- 0.010  0.532 +- 0.002         10%
+SNGP                       1.0     2  10  0.532 +- 0.004  0.649 +- 0.047         10%  -0.015 +- 0.010  better in 7/10
+SNGP                       2.0     2  10  0.529 +- 0.004  0.566 +- 0.022          8%  -0.018 +- 0.010  better in 8/10
+DDU                        0.0     2  10  0.532 +- 0.005  0.924 +- 0.044          3%
+DDU                        1.0     2  10  0.541 +- 0.018  0.973 +- 0.009          3%  +0.010 +- 0.019  better in 6/10
+DDU                        2.0     2  10  0.532 +- 0.005  0.973 +- 0.013          4%  +0.000 +- 0.008  better in 6/10
+SNGP (skip)                0.0     2  10  0.543 +- 0.010  0.583 +- 0.033         19%
+SNGP (skip)                1.0     2  10  0.537 +- 0.007  0.572 +- 0.028         13%  -0.006 +- 0.014  better in 6/10
+SNGP (skip)                2.0     2  10  0.540 +- 0.012  0.560 +- 0.017          9%  -0.003 +- 0.016  better in 7/10
+BoTorch qLogNEI            0.0     2  10  0.527 +- 0.003  0.540 +- 0.005          2%
+BoTorch UCB                0.0     2  10  0.535 +- 0.007  0.549 +- 0.006          3%
+BoTorch RAHBO              0.0     2  10  0.535 +- 0.004  0.581 +- 0.035          3%
+BoTorch RAHBO              1.0     2  10  0.537 +- 0.005  0.578 +- 0.030          4%  +0.002 +- 0.007  better in 5/10
+BoTorch RAHBO              2.0     2  10  0.530 +- 0.004  0.582 +- 0.034          4%  -0.005 +- 0.005  better in 6/10
+
+Ranking by final regret (mean +- SE)
+ 1. MC dropout              alpha=   0.0 beta=2  0.524 +- 0.005
+ 2. BoTorch qLogNEI         alpha=   0.0 beta=2  0.527 +- 0.003
+ 3. SNGP                    alpha=   2.0 beta=2  0.529 +- 0.004
+ 4. BoTorch RAHBO           alpha=   2.0 beta=2  0.530 +- 0.004
+ 5. DDU                     alpha=   0.0 beta=2  0.532 +- 0.005
+ 6. DDU                     alpha=   2.0 beta=2  0.532 +- 0.005
+ 7. SNGP                    alpha=   1.0 beta=2  0.532 +- 0.004
+ 8. BoTorch RAHBO           alpha=   0.0 beta=2  0.535 +- 0.004
+ 9. BoTorch UCB             alpha=   0.0 beta=2  0.535 +- 0.007
+10. SNGP (skip)             alpha=   1.0 beta=2  0.537 +- 0.007
+11. BoTorch RAHBO           alpha=   1.0 beta=2  0.537 +- 0.005
+12. MC dropout              alpha=   2.0 beta=2  0.537 +- 0.004
+13. SNGP (skip)             alpha=   2.0 beta=2  0.540 +- 0.012
+14. DDU                     alpha=   1.0 beta=2  0.541 +- 0.018
+15. MC dropout              alpha=   1.0 beta=2  0.541 +- 0.006
+16. SNGP (skip)             alpha=   0.0 beta=2  0.543 +- 0.010
+17. SNGP                    alpha=   0.0 beta=2  0.547 +- 0.010
+18. random casts            alpha=random beta=0  0.617 +- 0.063

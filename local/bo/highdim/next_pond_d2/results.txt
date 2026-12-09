@@ -1,0 +1,72 @@
+pond, d=2: up to 20 seeds, 6x2 init casts, 60 rounds, true risk weight 1.0
+regret = true risk-adjusted utility gap of the recommendation (lower is better), +- standard error
+
+model                    alpha  beta   n    final regret     mean regret storm casts  vs alpha=0 (paired final regret)
+random casts            random     0  20  0.264 +- 0.041  0.385 +- 0.024         18%
+MC dropout                 0.0     1  20  0.302 +- 0.041  0.349 +- 0.038         67%
+MC dropout                 0.0     2  20  0.253 +- 0.043  0.311 +- 0.040         68%
+MC dropout                 1.0     1  20  0.237 +- 0.059  0.278 +- 0.039         40%  -0.066 +- 0.045  better in 12/20
+MC dropout                 1.0     2  20  0.251 +- 0.050  0.291 +- 0.040         43%  -0.003 +- 0.043  better in 11/20
+MC dropout                 2.0     1  20  0.178 +- 0.043  0.249 +- 0.038         17%  -0.124 +- 0.037  better in 14/20
+MC dropout                 2.0     2  20  0.159 +- 0.042  0.234 +- 0.040         21%  -0.095 +- 0.040  better in 11/20
+SNGP                       0.0     1  20  0.236 +- 0.050  0.292 +- 0.037         59%
+SNGP                       0.0     2  20  0.273 +- 0.053  0.337 +- 0.031         67%
+SNGP                       1.0     1  20  0.098 +- 0.037  0.222 +- 0.029         34%  -0.138 +- 0.053  better in 13/20
+SNGP                       1.0     2  20  0.077 +- 0.037  0.246 +- 0.026         33%  -0.196 +- 0.061  better in 16/20
+SNGP                       2.0     1  20  0.155 +- 0.041  0.246 +- 0.033         26%  -0.081 +- 0.034  better in 12/20
+SNGP                       2.0     2  20  0.153 +- 0.048  0.240 +- 0.030         21%  -0.120 +- 0.080  better in 11/20
+DDU                        0.0     1  20  0.292 +- 0.045  0.328 +- 0.039         61%
+DDU                        0.0     2  20  0.248 +- 0.047  0.296 +- 0.037         64%
+DDU                        1.0     1  20  0.135 +- 0.038  0.216 +- 0.036         29%  -0.157 +- 0.035  better in 18/20
+DDU                        1.0     2  20  0.129 +- 0.041  0.199 +- 0.039         28%  -0.119 +- 0.046  better in 15/20
+DDU                        2.0     1  20  0.063 +- 0.031  0.152 +- 0.031          6%  -0.229 +- 0.046  better in 18/20
+DDU                        2.0     2  20  0.039 +- 0.012  0.145 +- 0.024          9%  -0.210 +- 0.045  better in 17/20
+SNGP (skip)                0.0     1  20  0.271 +- 0.039  0.317 +- 0.029         68%
+SNGP (skip)                0.0     2  20  0.267 +- 0.042  0.323 +- 0.025         65%
+SNGP (skip)                1.0     1  20  0.160 +- 0.035  0.273 +- 0.030         49%  -0.112 +- 0.054  better in 12/20
+SNGP (skip)                1.0     2  20  0.208 +- 0.041  0.296 +- 0.017         52%  -0.059 +- 0.052  better in 10/20
+SNGP (skip)                2.0     1  20  0.225 +- 0.035  0.280 +- 0.030         38%  -0.046 +- 0.053  better in 12/20
+SNGP (skip)                2.0     2  20  0.233 +- 0.043  0.297 +- 0.019         41%  -0.034 +- 0.068  better in 12/20
+BoTorch UCB                0.0     1  20  0.266 +- 0.037  0.327 +- 0.029         65%
+BoTorch UCB                0.0     2  20  0.227 +- 0.027  0.309 +- 0.020         71%
+BoTorch RAHBO              0.0     1  20  0.289 +- 0.049  0.310 +- 0.042         56%
+BoTorch RAHBO              0.0     2  20  0.343 +- 0.046  0.369 +- 0.035         74%
+BoTorch RAHBO              1.0     1  20  0.172 +- 0.050  0.234 +- 0.038         29%  -0.117 +- 0.049  better in 15/20
+BoTorch RAHBO              1.0     2  20  0.174 +- 0.049  0.278 +- 0.028         34%  -0.169 +- 0.079  better in 16/20
+BoTorch RAHBO              2.0     1  20  0.139 +- 0.045  0.227 +- 0.039         15%  -0.151 +- 0.039  better in 17/20
+BoTorch RAHBO              2.0     2  20  0.102 +- 0.038  0.242 +- 0.027         23%  -0.241 +- 0.060  better in 17/20
+
+Ranking by final regret (mean +- SE)
+ 1. DDU                     alpha=   2.0 beta=2  0.039 +- 0.012
+ 2. DDU                     alpha=   2.0 beta=1  0.063 +- 0.031
+ 3. SNGP                    alpha=   1.0 beta=2  0.077 +- 0.037
+ 4. SNGP                    alpha=   1.0 beta=1  0.098 +- 0.037
+ 5. BoTorch RAHBO           alpha=   2.0 beta=2  0.102 +- 0.038
+ 6. DDU                     alpha=   1.0 beta=2  0.129 +- 0.041
+ 7. DDU                     alpha=   1.0 beta=1  0.135 +- 0.038
+ 8. BoTorch RAHBO           alpha=   2.0 beta=1  0.139 +- 0.045
+ 9. SNGP                    alpha=   2.0 beta=2  0.153 +- 0.048
+10. SNGP                    alpha=   2.0 beta=1  0.155 +- 0.041
+11. MC dropout              alpha=   2.0 beta=2  0.159 +- 0.042
+12. SNGP (skip)             alpha=   1.0 beta=1  0.160 +- 0.035
+13. BoTorch RAHBO           alpha=   1.0 beta=1  0.172 +- 0.050
+14. BoTorch RAHBO           alpha=   1.0 beta=2  0.174 +- 0.049
+15. MC dropout              alpha=   2.0 beta=1  0.178 +- 0.043
+16. SNGP (skip)             alpha=   1.0 beta=2  0.208 +- 0.041
+17. SNGP (skip)             alpha=   2.0 beta=1  0.225 +- 0.035
+18. BoTorch UCB             alpha=   0.0 beta=2  0.227 +- 0.027
+19. SNGP (skip)             alpha=   2.0 beta=2  0.233 +- 0.043
+20. SNGP                    alpha=   0.0 beta=1  0.236 +- 0.050
+21. MC dropout              alpha=   1.0 beta=1  0.237 +- 0.059
+22. DDU                     alpha=   0.0 beta=2  0.248 +- 0.047
+23. MC dropout              alpha=   1.0 beta=2  0.251 +- 0.050
+24. MC dropout              alpha=   0.0 beta=2  0.253 +- 0.043
+25. random casts            alpha=random beta=0  0.264 +- 0.041
+26. BoTorch UCB             alpha=   0.0 beta=1  0.266 +- 0.037
+27. SNGP (skip)             alpha=   0.0 beta=2  0.267 +- 0.042
+28. SNGP (skip)             alpha=   0.0 beta=1  0.271 +- 0.039
+29. SNGP                    alpha=   0.0 beta=2  0.273 +- 0.053
+30. BoTorch RAHBO           alpha=   0.0 beta=1  0.289 +- 0.049
+31. DDU                     alpha=   0.0 beta=1  0.292 +- 0.045
+32. MC dropout              alpha=   0.0 beta=1  0.302 +- 0.041
+33. BoTorch RAHBO           alpha=   0.0 beta=2  0.343 +- 0.046
