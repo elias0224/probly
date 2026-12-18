@@ -30810,3 +30810,51 @@ ty-check.................................................................Failed
   info: rule `missing-attribute` is enabled by default
 
   Found 2115 diagnostics
+[bo-gpu-run da6e27e] Add BO results: next_* stages, drill, pond d=10 at 150 rounds (cut off at 2026-12-09 15:25)
+ 39 files changed, 175930 insertions(+)
+ create mode 100644 local/bo/highdim/drill/alpha_sweep.png
+ create mode 100644 local/bo/highdim/drill/ranking.png
+ create mode 100644 local/bo/highdim/drill/regret_curves.png
+ create mode 100644 local/bo/highdim/drill/results.txt
+ create mode 100644 local/bo/highdim/drill/runs.csv
+ create mode 100644 local/bo/highdim/drill/runs.jsonl
+ create mode 100644 local/bo/highdim/next_hartmann6/alpha_sweep.png
+ create mode 100644 local/bo/highdim/next_hartmann6/ranking.png
+ create mode 100644 local/bo/highdim/next_hartmann6/regret_curves.png
+ create mode 100644 local/bo/highdim/next_hartmann6/results.txt
+ create mode 100644 local/bo/highdim/next_hartmann6/runs.csv
+ create mode 100644 local/bo/highdim/next_hartmann6/runs.jsonl
+ create mode 100644 local/bo/highdim/next_hpo/alpha_sweep.png
+ create mode 100644 local/bo/highdim/next_hpo/ranking.png
+ create mode 100644 local/bo/highdim/next_hpo/regret_curves.png
+ create mode 100644 local/bo/highdim/next_hpo/results.txt
+ create mode 100644 local/bo/highdim/next_hpo/runs.csv
+ create mode 100644 local/bo/highdim/next_hpo/runs.jsonl
+ create mode 100644 local/bo/highdim/next_lake/alpha_sweep.png
+ create mode 100644 local/bo/highdim/next_lake/ranking.png
+ create mode 100644 local/bo/highdim/next_lake/regret_curves.png
+ create mode 100644 local/bo/highdim/next_lake/results.txt
+ create mode 100644 local/bo/highdim/next_lake/runs.csv
+ create mode 100644 local/bo/highdim/next_lake/runs.jsonl
+ create mode 100644 local/bo/highdim/next_pond_d10_r150/alpha_sweep.png
+ create mode 100644 local/bo/highdim/next_pond_d10_r150/ranking.png
+ create mode 100644 local/bo/highdim/next_pond_d10_r150/regret_curves.png
+ create mode 100644 local/bo/highdim/next_pond_d10_r150/results.txt
+ create mode 100644 local/bo/highdim/next_pond_d10_r150/runs.csv
+ create mode 100644 local/bo/highdim/next_pond_d10_r150/runs.jsonl
+ create mode 100644 local/bo/highdim/next_pond_d2/alpha_sweep.png
+ create mode 100644 local/bo/highdim/next_pond_d2/ranking.png
+ create mode 100644 local/bo/highdim/next_pond_d2/regret_curves.png
+ create mode 100644 local/bo/highdim/next_pond_d2/results.txt
+ create mode 100644 local/bo/highdim/next_pond_d2/runs.csv
+ create mode 100644 local/bo/highdim/next_pond_d2/runs.jsonl
+ create mode 100644 local/bo/run_gpu_next.log
+ create mode 100644 local/bo/run_until_deadline.log
+ create mode 100644 local/bo/run_until_deadline.sh
+To github.com:elias0224/probly.git
+   4fc8f48..da6e27e  bo-gpu-run -> bo-gpu-run
+
+===== [2026-12-09 14:07:46] shutdown =====
+Call to PowerOff failed: Access denied as the requested operation requires interactive authentication. However, interactive authentication has not been enabled by the calling program.
+sudo: interactive authentication is required
+poweroff not permitted
